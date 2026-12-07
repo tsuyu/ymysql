@@ -101,18 +101,19 @@ impl App {
                     ui,
                     "Wait free",
                     fmt_count(snap.wait_free),
-                    Some(if snap.wait_free > 0 { AMBER } else { GREEN }),
+                    Some(if snap.wait_free > 0 { amber() } else { green() }),
                 );
             });
 
             if snap.pages_total > 0 {
-                ui.add(
-                    egui::ProgressBar::new((snap.dirty_pct / 100.0) as f32)
-                        .fill(health_color(snap.dirty_health(&self.innodb_config)))
-                        .text(format!(
-                            "dirty {:.1}% of pool (max {:.0}%)",
-                            snap.dirty_pct, self.innodb_config.max_dirty_pages_pct
-                        )),
+                status_bar(
+                    ui,
+                    (snap.dirty_pct / 100.0) as f32,
+                    health_color(snap.dirty_health(&self.innodb_config)),
+                    format!(
+                        "dirty {:.1}% of pool (max {:.0}%)",
+                        snap.dirty_pct, self.innodb_config.max_dirty_pages_pct
+                    ),
                 );
             }
             note(
@@ -124,7 +125,7 @@ impl App {
             );
             if snap.wait_free > 0 {
                 ui.colored_label(
-                    AMBER,
+                    amber(),
                     "Innodb_buffer_pool_wait_free is non-zero: threads have waited for a clean \
                      page — the flusher is behind, or the pool is too small.",
                 );
@@ -156,20 +157,21 @@ impl App {
                     ui,
                     "Log waits",
                     fmt_count(snap.log_waits),
-                    Some(if snap.log_waits > 0 { AMBER } else { GREEN }),
+                    Some(if snap.log_waits > 0 { amber() } else { green() }),
                 );
                 stat(ui, "LSN", fmt_count(self.engine_status.lsn));
             });
 
             if self.innodb_config.redo_capacity_bytes > 0 {
-                ui.add(
-                    egui::ProgressBar::new((snap.checkpoint_age_pct / 100.0).min(1.0) as f32)
-                        .fill(health_color(snap.checkpoint_health()))
-                        .text(format!(
-                            "{} of {}",
-                            fmt_bytes(snap.checkpoint_age as f64),
-                            fmt_bytes(self.innodb_config.redo_capacity_bytes as f64)
-                        )),
+                status_bar(
+                    ui,
+                    (snap.checkpoint_age_pct / 100.0).min(1.0) as f32,
+                    health_color(snap.checkpoint_health()),
+                    format!(
+                        "{} of {}",
+                        fmt_bytes(snap.checkpoint_age as f64),
+                        fmt_bytes(self.innodb_config.redo_capacity_bytes as f64)
+                    ),
                 );
             }
             note(
@@ -181,7 +183,7 @@ impl App {
             );
             if snap.log_waits > 0 {
                 ui.colored_label(
-                    AMBER,
+                    amber(),
                     "Innodb_log_waits is non-zero: the log buffer filled before it could be \
                      flushed — consider a larger innodb_log_buffer_size.",
                 );
@@ -224,9 +226,9 @@ impl App {
                     "Waiting now",
                     fmt_count(snap.row_lock_current_waits),
                     Some(if snap.row_lock_current_waits > 0 {
-                        RED
+                        red()
                     } else {
-                        GREEN
+                        green()
                     }),
                 );
                 stat(ui, "Total waits", fmt_count(snap.row_lock_waits));
@@ -236,9 +238,9 @@ impl App {
                     "Max wait",
                     format!("{} ms", snap.row_lock_time_max_ms),
                     Some(if snap.row_lock_time_max_ms > 10_000 {
-                        RED
+                        red()
                     } else {
-                        GREEN
+                        green()
                     }),
                 );
                 stat(
@@ -249,7 +251,7 @@ impl App {
             });
             if snap.row_lock_current_waits > 0 {
                 ui.colored_label(
-                    RED,
+                    red(),
                     "Sessions are blocked on row locks right now — the Lock Monitor tab names \
                      both sides.",
                 );
@@ -296,9 +298,9 @@ fn section(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
 
 fn health_color(h: Health) -> egui::Color32 {
     match h {
-        Health::Good => GREEN,
-        Health::Watch => AMBER,
-        Health::Bad => RED,
+        Health::Good => green(),
+        Health::Watch => amber(),
+        Health::Bad => red(),
     }
 }
 

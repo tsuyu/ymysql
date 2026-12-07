@@ -32,7 +32,11 @@ impl App {
                 ui,
                 "Threads running",
                 format!("{:.0}", d.threads_running),
-                Some(if d.threads_running > 40.0 { RED } else { GREEN }),
+                Some(if d.threads_running > 40.0 {
+                    red()
+                } else {
+                    green()
+                }),
             );
             stat(
                 ui,
@@ -43,13 +47,17 @@ impl App {
                 ui,
                 "Slow queries/s",
                 format!("{:.2}", d.slow_qps),
-                Some(if d.slow_qps > 1.0 { AMBER } else { GREEN }),
+                Some(if d.slow_qps > 1.0 { amber() } else { green() }),
             );
             stat_colored(
                 ui,
                 "Buffer pool hit",
                 format!("{:.2}%", d.bp_hit_ratio * 100.0),
-                Some(if d.bp_hit_ratio < 0.95 { AMBER } else { GREEN }),
+                Some(if d.bp_hit_ratio < 0.95 {
+                    amber()
+                } else {
+                    green()
+                }),
             );
             stat(ui, "Net in", fmt_bytes(d.bytes_in_s) + "/s");
             stat(ui, "Net out", fmt_bytes(d.bytes_out_s) + "/s");
@@ -72,9 +80,9 @@ impl App {
                     )
                 },
                 Some(if self.lock_waits.is_empty() {
-                    GREEN
+                    green()
                 } else {
-                    RED
+                    red()
                 }),
             );
             stat_colored(
@@ -82,9 +90,9 @@ impl App {
                 "Alerts firing",
                 self.alerts.firing_count().to_string(),
                 Some(if self.alerts.firing_count() == 0 {
-                    GREEN
+                    green()
                 } else {
-                    RED
+                    red()
                 }),
             );
         });

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use crate::advisor::{self, AdvisorInput, Finding};
 use crate::alerts;
@@ -23,7 +23,7 @@ use crate::innodb::{EngineStatus, InnodbConfig};
 use crate::insert_sql;
 use crate::json_rows;
 use crate::model::{Derived, History, Metric, Sample};
-use crate::profiles::{Profile, Profiles, SavedQuery};
+use crate::profiles::{Profile, Profiles, SavedQuery, Theme};
 use crate::replication::{self, Replica, Source};
 use crate::store::{self, StoreCmd, StoreEvent};
 use crate::suggest::{self, IndexSuggestion};
@@ -222,6 +222,9 @@ pub struct App {
     // Connection
     pub cfg: ConnConfig,
     pub profiles: Profiles,
+    /// Theme last handed to egui; `None` until the first frame applies the
+    /// saved one.
+    applied_theme: Option<Theme>,
     /// Name the Save button will write to.
     pub profile_name: String,
     pub remember_password: bool,
@@ -405,6 +408,7 @@ impl App {
 
         Self {
             profiles,
+            applied_theme: None,
             profile_name,
             remember_password,
             cfg,
@@ -1230,6 +1234,24 @@ impl App {
                     crate::profiles::forget_password(&self.cfg);
                 }
             }
+
+            ui.separator();
+            ui.label("Theme");
+            let mut theme = self.profiles.theme;
+            egui::ComboBox::from_id_salt("theme_pick")
+                .width(80.0)
+                .selected_text(theme.label())
+                .show_ui(ui, |ui| {
+                    for t in Theme::ALL {
+                        ui.selectable_value(&mut theme, t, t.label());
+                    }
+                })
+                .response
+                .on_hover_text("System follows the OS light/dark setting");
+            if theme != self.profiles.theme {
+                self.profiles.theme = theme;
+                self.persist_profiles();
+            }
         });
 
         if let Some(name) = load {
@@ -1293,7 +1315,7 @@ impl App {
             ui.separator();
             let (dot, text) = match self.state {
                 ConnState::Connected => (
-                    ui::GREEN,
+                    ui::green(),
                     format!(
                         "{}  ·  up {}  ·  {}",
                         self.version,
@@ -1301,13 +1323,13 @@ impl App {
                         self.caps.summary()
                     ),
                 ),
-                ConnState::Connecting => (ui::AMBER, "connecting…".to_string()),
-                ConnState::Disconnected => (ui::RED, "not connected".to_string()),
+                ConnState::Connecting => (ui::amber(), "connecting…".to_string()),
+                ConnState::Disconnected => (ui::red(), "not connected".to_string()),
             };
             ui.colored_label(dot, "●");
             ui.label(RichText::new(text).small());
             if self.allow_writes {
-                ui.colored_label(ui::RED, RichText::new("WRITES ENABLED").small().strong());
+                ui.colored_label(ui::red(), RichText::new("WRITES ENABLED").small().strong());
             }
 
             if self.state == ConnState::Connected {
@@ -1328,7 +1350,7 @@ impl App {
                     ))
                     .small();
                     ui.label(if self.backed_off {
-                        text.color(ui::AMBER)
+                        text.color(ui::amber())
                     } else {
                         text.weak()
                     })
@@ -1362,11 +1384,11 @@ impl App {
 
         let mut open_alerts = false;
         egui::Frame::new()
-            .fill(Color32::from_rgb(70, 26, 26))
+            .fill(ui::palette().alert_bg)
             .inner_margin(6.0)
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(ui::RED, RichText::new("● ALERT").strong());
+                    ui.colored_label(ui::red(), RichText::new("● ALERT").strong());
                     ui.label(firing.join("   ·   "));
                     if ui.small_button("open Alerts").clicked() {
                         open_alerts = true;
@@ -1381,6 +1403,15 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.applied_theme != Some(self.profiles.theme) {
+            ui.ctx()
+                .set_theme(ui::theme_preference(self.profiles.theme));
+            self.applied_theme = Some(self.profiles.theme);
+            ui.ctx().request_repaint();
+        }
+        // Read after `set_theme`: the status colours follow the theme that is
+        // actually in effect, which for System is the OS setting.
+        ui::set_dark_mode(ui.ctx().theme() == egui::Theme::Dark);
         self.pump();
         self.sync_views();
 
@@ -1405,16 +1436,16 @@ impl eframe::App for App {
                 for tab in Tab::ORDER {
                     let mut text = RichText::new(tab.label());
                     if tab == Tab::Alerts && self.alerts.firing_count() > 0 {
-                        text = text.color(ui::RED).strong();
+                        text = text.color(ui::red()).strong();
                     }
                     // A replica that has stopped or fallen behind is worth
                     // seeing without opening its tab.
                     if tab == Tab::Replication {
                         match replication::overall(&self.replicas) {
                             Some(replication::Health::Bad) => {
-                                text = text.color(ui::RED).strong();
+                                text = text.color(ui::red()).strong();
                             }
-                            Some(replication::Health::Watch) => text = text.color(ui::AMBER),
+                            Some(replication::Health::Watch) => text = text.color(ui::amber()),
                             _ => {}
                         }
                     }

@@ -49,7 +49,7 @@ impl App {
                         self.long_query_secs
                     ),
                     &long,
-                    RED,
+                    red(),
                     "no statement has been running that long",
                 ) {
                     kill = Some(id);
@@ -62,7 +62,7 @@ impl App {
                     "idle_sessions",
                     &format!("Sleeping ({}) — idle ≥ {}s", idle.len(), self.idle_secs),
                     &idle,
-                    AMBER,
+                    amber(),
                     "no session has been idle that long",
                 ) {
                     kill = Some(id);
@@ -97,9 +97,9 @@ impl App {
         let pct = connections::usage_pct(connected, max);
         let level = UsageLevel::of(pct);
         let color = match level {
-            UsageLevel::Ok => GREEN,
-            UsageLevel::Warn => AMBER,
-            UsageLevel::Critical => RED,
+            UsageLevel::Ok => green(),
+            UsageLevel::Warn => amber(),
+            UsageLevel::Critical => red(),
         };
 
         ui.horizontal_wrapped(|ui| {
@@ -108,7 +108,7 @@ impl App {
                 ui,
                 "Threads Running",
                 running.to_string(),
-                Some(if running > 40 { RED } else { GREEN }),
+                Some(if running > 40 { red() } else { green() }),
             );
             stat(
                 ui,
@@ -127,29 +127,38 @@ impl App {
                 ui,
                 "Idle (stale)",
                 stats.idle_stale.to_string(),
-                Some(if stats.idle_stale > 0 { AMBER } else { GREEN }),
+                Some(if stats.idle_stale > 0 {
+                    amber()
+                } else {
+                    green()
+                }),
             );
             stat_colored(
                 ui,
                 "Long-running",
                 stats.long_running.to_string(),
-                Some(if stats.long_running > 0 { RED } else { GREEN }),
+                Some(if stats.long_running > 0 {
+                    red()
+                } else {
+                    green()
+                }),
             );
             stat(ui, "Peak used", max_used.to_string());
         });
 
         if max > 0 {
-            ui.add(
-                egui::ProgressBar::new((pct / 100.0) as f32)
-                    .fill(color)
-                    .text(format!("{connected} / {max} connections")),
+            status_bar(
+                ui,
+                (pct / 100.0) as f32,
+                color,
+                format!("{connected} / {max} connections"),
             );
         }
 
         match level {
             UsageLevel::Critical => {
                 ui.colored_label(
-                    RED,
+                    red(),
                     RichText::new(format!(
                         "⚠ Connection usage: {pct:.0}% — new connections will be refused at the \
                          limit; free sleepers or raise max_connections"
@@ -159,15 +168,18 @@ impl App {
             }
             UsageLevel::Warn => {
                 ui.colored_label(
-                    AMBER,
+                    amber(),
                     format!("⚠ Connection usage: {pct:.0}% — watch the sleeping sessions below"),
                 );
             }
             UsageLevel::Ok if max > 0 => {
-                ui.colored_label(GREEN, format!("Connection usage: {pct:.0}%"));
+                ui.colored_label(green(), format!("Connection usage: {pct:.0}%"));
             }
             UsageLevel::Ok => {
-                ui.colored_label(AMBER, "max_connections unknown — usage cannot be computed");
+                ui.colored_label(
+                    amber(),
+                    "max_connections unknown — usage cannot be computed",
+                );
             }
         }
 

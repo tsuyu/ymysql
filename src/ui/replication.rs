@@ -25,7 +25,7 @@ impl App {
         ui.separator();
 
         if let Some(err) = self.replication_error.clone() {
-            ui.colored_label(RED, err);
+            ui.colored_label(red(), err);
             ui.label(
                 RichText::new(
                     "Reading replication status needs the REPLICATION CLIENT privilege. \
@@ -79,7 +79,7 @@ impl App {
                     }
                 }
                 _ => {
-                    ui.colored_label(AMBER, "Binary logging is off.");
+                    ui.colored_label(amber(), "Binary logging is off.");
                     ui.label(
                         RichText::new(
                             "Without it this server cannot be replicated from, and \
@@ -103,9 +103,9 @@ impl App {
 
 fn health_color(h: Health) -> egui::Color32 {
     match h {
-        Health::Good => GREEN,
-        Health::Watch => AMBER,
-        Health::Bad => RED,
+        Health::Good => green(),
+        Health::Watch => amber(),
+        Health::Bad => red(),
     }
 }
 
@@ -135,13 +135,13 @@ fn replica_card(ui: &mut egui::Ui, r: &Replica) {
                 ui,
                 "IO thread",
                 blank(&r.io_running).to_string(),
-                Some(if r.io_ok() { GREEN } else { RED }),
+                Some(if r.io_ok() { green() } else { red() }),
             );
             stat_colored(
                 ui,
                 "SQL thread",
                 blank(&r.sql_running).to_string(),
-                Some(if r.sql_ok() { GREEN } else { RED }),
+                Some(if r.sql_ok() { green() } else { red() }),
             );
             stat_colored(
                 ui,
@@ -157,7 +157,7 @@ fn replica_card(ui: &mut egui::Ui, r: &Replica) {
                     ui,
                     "Apply backlog",
                     fmt_bytes(bytes as f64),
-                    Some(if bytes > 0 { AMBER } else { GREEN }),
+                    Some(if bytes > 0 { amber() } else { green() }),
                 );
             }
             stat(ui, "Relay log space", fmt_bytes(r.relay_log_space as f64));
@@ -190,7 +190,7 @@ fn replica_card(ui: &mut egui::Ui, r: &Replica) {
         }
 
         if let Some(err) = r.error_text() {
-            ui.colored_label(RED, err);
+            ui.colored_label(red(), err);
         }
 
         // The interpretation, which is the part that is easy to get wrong.

@@ -14,23 +14,132 @@ pub mod sql_console;
 pub mod table_browser;
 pub mod top_sql;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use egui::{Color32, RichText};
 use egui_plot::{Legend, Line, Plot, PlotPoints};
 
 use crate::advisor::Severity;
 use crate::db::queries::Grid;
 use crate::model::{History, Metric};
+use crate::profiles::Theme;
 
-pub const GREEN: Color32 = Color32::from_rgb(90, 200, 120);
-pub const AMBER: Color32 = Color32::from_rgb(230, 190, 80);
-pub const RED: Color32 = Color32::from_rgb(220, 100, 100);
-pub const BLUE: Color32 = Color32::from_rgb(110, 170, 240);
+/// Status colours for one theme. Each pair (dark, light) is tuned for
+/// at least 4.5:1 contrast against that theme's panel background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub green: Color32,
+    pub amber: Color32,
+    pub red: Color32,
+    pub blue: Color32,
+    /// Background of the firing-alert banner.
+    pub alert_bg: Color32,
+}
+
+pub const DARK_PALETTE: Palette = Palette {
+    green: Color32::from_rgb(90, 200, 120),
+    amber: Color32::from_rgb(230, 190, 80),
+    red: Color32::from_rgb(220, 100, 100),
+    blue: Color32::from_rgb(110, 170, 240),
+    alert_bg: Color32::from_rgb(55, 20, 20),
+};
+
+/// Darker shades: the dark-theme amber, for one, is unreadable on white.
+pub const LIGHT_PALETTE: Palette = Palette {
+    green: Color32::from_rgb(25, 120, 60),
+    amber: Color32::from_rgb(150, 95, 0),
+    red: Color32::from_rgb(190, 50, 50),
+    blue: Color32::from_rgb(30, 100, 200),
+    alert_bg: Color32::from_rgb(255, 228, 228),
+};
+
+/// Whether the frame being drawn uses the dark theme. Set once per frame by
+/// `App::ui`, so the colour helpers need no `Ui` handle at their call sites.
+static DARK_MODE: AtomicBool = AtomicBool::new(true);
+
+pub fn set_dark_mode(dark: bool) {
+    DARK_MODE.store(dark, Ordering::Relaxed);
+}
+
+pub fn palette() -> &'static Palette {
+    palette_for(DARK_MODE.load(Ordering::Relaxed))
+}
+
+pub fn palette_for(dark: bool) -> &'static Palette {
+    if dark { &DARK_PALETTE } else { &LIGHT_PALETTE }
+}
+
+pub fn green() -> Color32 {
+    palette().green
+}
+
+pub fn amber() -> Color32 {
+    palette().amber
+}
+
+pub fn red() -> Color32 {
+    palette().red
+}
+
+pub fn blue() -> Color32 {
+    palette().blue
+}
+
+/// egui's preference for a saved theme choice.
+pub fn theme_preference(t: Theme) -> egui::ThemePreference {
+    match t {
+        Theme::System => egui::ThemePreference::System,
+        Theme::Light => egui::ThemePreference::Light,
+        Theme::Dark => egui::ThemePreference::Dark,
+    }
+}
+
+/// Share of the status colour in a progress bar's fill; the rest is the bar's
+/// own background. Low enough that the label, drawn in the strong text
+/// colour, stays readable over the filled part as well as the empty one.
+const BAR_TINT_DARK: f32 = 0.45;
+const BAR_TINT_LIGHT: f32 = 0.35;
+
+/// `color` mixed into `bg` at `t` (0 = all background, 1 = all colour).
+pub fn blend(color: Color32, bg: Color32, t: f32) -> Color32 {
+    let mix = |c: u8, b: u8| (c as f32 * t + b as f32 * (1.0 - t)).round() as u8;
+    Color32::from_rgb(
+        mix(color.r(), bg.r()),
+        mix(color.g(), bg.g()),
+        mix(color.b(), bg.b()),
+    )
+}
+
+/// Fill for a status progress bar under the given visuals.
+pub fn bar_fill(color: Color32, v: &egui::Visuals) -> Color32 {
+    let t = if v.dark_mode {
+        BAR_TINT_DARK
+    } else {
+        BAR_TINT_LIGHT
+    };
+    blend(color, v.extreme_bg_color, t)
+}
+
+/// A progress bar coloured by status. egui would draw the label in the
+/// selection colour straight over a saturated fill, which is unreadable in
+/// both themes; here the fill is a tint and the label the strong text colour.
+pub fn status_bar(
+    ui: &mut egui::Ui,
+    fraction: f32,
+    color: Color32,
+    text: String,
+) -> egui::Response {
+    let v = ui.visuals();
+    let fill = bar_fill(color, v);
+    let label = RichText::new(text).color(v.strong_text_color());
+    ui.add(egui::ProgressBar::new(fraction).fill(fill).text(label))
+}
 
 pub fn severity_color(s: Severity) -> Color32 {
     match s {
-        Severity::Info => BLUE,
-        Severity::Warn => AMBER,
-        Severity::High => RED,
+        Severity::Info => blue(),
+        Severity::Warn => amber(),
+        Severity::High => red(),
     }
 }
 
@@ -310,7 +419,7 @@ pub fn fmt_duration(secs: u64) -> String {
 /// Shown wherever a panel needs performance_schema and it is off.
 pub fn perf_schema_warning(ui: &mut egui::Ui, what: &str) {
     ui.colored_label(
-        AMBER,
+        amber(),
         format!("performance_schema is OFF — {what} unavailable. Enable it in my.cnf and restart."),
     );
 }
@@ -320,4 +429,96 @@ pub fn not_connected(ui: &mut egui::Ui) {
     ui.vertical_centered(|ui| {
         ui.label(RichText::new("Not connected").weak());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG 2 relative luminance.
+    fn luminance(c: Color32) -> f64 {
+        let lin = |v: u8| {
+            let s = v as f64 / 255.0;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    fn assert_readable(p: &Palette, v: &egui::Visuals, theme: &str) {
+        for bg in [v.panel_fill, v.window_fill] {
+            for (name, c) in [
+                ("green", p.green),
+                ("amber", p.amber),
+                ("red", p.red),
+                ("blue", p.blue),
+            ] {
+                let r = contrast(c, bg);
+                assert!(r >= 4.5, "{theme} {name} on {bg:?}: {r:.2}:1");
+            }
+        }
+        // The banner shows the red "ALERT" marker and plain text.
+        let r = contrast(p.red, p.alert_bg);
+        assert!(r >= 4.5, "{theme} red on alert_bg: {r:.2}:1");
+        let r = contrast(v.text_color(), p.alert_bg);
+        assert!(r >= 4.5, "{theme} text on alert_bg: {r:.2}:1");
+    }
+
+    #[test]
+    fn both_palettes_are_readable_on_their_theme() {
+        assert_readable(&DARK_PALETTE, &egui::Visuals::dark(), "dark");
+        assert_readable(&LIGHT_PALETTE, &egui::Visuals::light(), "light");
+    }
+
+    #[test]
+    fn status_bar_label_is_readable_on_fill_and_track() {
+        for (v, p, theme) in [
+            (egui::Visuals::dark(), &DARK_PALETTE, "dark"),
+            (egui::Visuals::light(), &LIGHT_PALETTE, "light"),
+        ] {
+            let text = v.strong_text_color();
+            let track = v.extreme_bg_color;
+            assert!(contrast(text, track) >= 4.5, "{theme} label on empty track");
+            for (name, c) in [("green", p.green), ("amber", p.amber), ("red", p.red)] {
+                let fill = bar_fill(c, &v);
+                let r = contrast(text, fill);
+                assert!(r >= 4.5, "{theme} label on {name} fill: {r:.2}:1");
+                // The filled part must still stand out from the empty track.
+                let r = contrast(fill, track);
+                assert!(r >= 1.4, "{theme} {name} fill vs track: {r:.2}:1");
+            }
+        }
+    }
+
+    #[test]
+    fn blend_ends_are_the_inputs() {
+        let (c, bg) = (Color32::from_rgb(200, 100, 0), Color32::from_gray(10));
+        assert_eq!(blend(c, bg, 1.0), c);
+        assert_eq!(blend(c, bg, 0.0), bg);
+    }
+
+    #[test]
+    fn palette_follows_dark_mode() {
+        // Pure lookup: flipping the shared flag here would race other tests.
+        assert_eq!(palette_for(false), &LIGHT_PALETTE);
+        assert_eq!(palette_for(true), &DARK_PALETTE);
+    }
+
+    #[test]
+    fn theme_choice_maps_to_egui() {
+        assert_eq!(
+            theme_preference(Theme::System),
+            egui::ThemePreference::System
+        );
+        assert_eq!(theme_preference(Theme::Light), egui::ThemePreference::Light);
+        assert_eq!(theme_preference(Theme::Dark), egui::ThemePreference::Dark);
+    }
 }

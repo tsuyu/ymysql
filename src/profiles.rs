@@ -59,6 +59,42 @@ impl Profile {
     }
 }
 
+/// The UI theme. App-wide, so it lives beside the profiles, not in one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Follow the OS light/dark setting.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 3] = [Theme::System, Theme::Light, Theme::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Theme::System => "System",
+            Theme::Light => "Light",
+            Theme::Dark => "Dark",
+        }
+    }
+}
+
+/// Lenient: an unknown or malformed value means `System`, so a bad theme
+/// entry can never make the whole profile file unreadable.
+impl<'de> Deserialize<'de> for Theme {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        Ok(match v.as_str() {
+            Some("light") => Theme::Light,
+            Some("dark") => Theme::Dark,
+            _ => Theme::System,
+        })
+    }
+}
+
 /// The whole profile file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Profiles {
@@ -67,6 +103,8 @@ pub struct Profiles {
     /// Name of the profile to preselect at startup.
     #[serde(default)]
     pub last_used: Option<String>,
+    #[serde(default)]
+    pub theme: Theme,
 }
 
 pub fn default_path() -> PathBuf {
@@ -267,6 +305,32 @@ mod tests {
         assert_eq!(loaded.last_used.as_deref(), Some("prod"));
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn theme_defaults_to_system_and_round_trips() {
+        // A file written before the theme existed.
+        let old: Profiles = serde_json::from_str(r#"{"items":[],"last_used":null}"#).unwrap();
+        assert_eq!(old.theme, Theme::System);
+
+        let p = Profiles {
+            theme: Theme::Light,
+            ..Default::default()
+        };
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(text.contains(r#""theme":"light""#), "{text}");
+        let back: Profiles = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.theme, Theme::Light);
+    }
+
+    #[test]
+    fn a_bad_theme_value_does_not_lose_the_profiles() {
+        for bad in [r#""sepia""#, "42", "null", r#"{"x":1}"#] {
+            let json = format!(r#"{{"items":[],"last_used":"prod","theme":{bad}}}"#);
+            let p: Profiles = serde_json::from_str(&json).unwrap();
+            assert_eq!(p.theme, Theme::System, "{bad}");
+            assert_eq!(p.last_used.as_deref(), Some("prod"));
+        }
     }
 
     #[test]

@@ -89,25 +89,25 @@ impl App {
                         let ratio = q.examined_per_sent();
                         ui.label(
                             RichText::new(format!("{ratio:.0}")).color(if ratio > 100.0 {
-                                RED
+                                red()
                             } else {
-                                GREEN
+                                green()
                             }),
                         );
                         ui.label(if q.tmp_disk_tables > 0 {
-                            RichText::new(fmt_count(q.tmp_disk_tables)).color(AMBER)
+                            RichText::new(fmt_count(q.tmp_disk_tables)).color(amber())
                         } else {
                             RichText::new("0")
                         });
                         ui.label(if q.no_index_used > 0 {
-                            RichText::new(fmt_count(q.no_index_used)).color(RED)
+                            RichText::new(fmt_count(q.no_index_used)).color(red())
                         } else {
                             RichText::new("0")
                         });
 
                         let mut text = RichText::new(one_line(&q.text, 150));
                         if is_selected {
-                            text = text.color(BLUE).strong();
+                            text = text.color(blue()).strong();
                         }
                         if ui
                             .link(text)

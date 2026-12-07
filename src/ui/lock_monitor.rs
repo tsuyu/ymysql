@@ -34,10 +34,10 @@ impl App {
                 };
                 let mut text = RichText::new(label);
                 if v == LockView::Blocking && !self.lock_waits.is_empty() {
-                    text = text.color(RED).strong();
+                    text = text.color(red()).strong();
                 }
                 if v == LockView::Deadlock && self.deadlock.is_some() {
-                    text = text.color(AMBER);
+                    text = text.color(amber());
                 }
                 if ui.selectable_label(self.lock_view == v, text).clicked() {
                     self.lock_view = v;
@@ -68,7 +68,7 @@ impl App {
     /// so frequency has to come from the error log.
     fn deadlock_view(&mut self, ui: &mut egui::Ui) {
         let Some(d) = self.deadlock.clone() else {
-            ui.colored_label(GREEN, "No deadlock since this server started.");
+            ui.colored_label(green(), "No deadlock since this server started.");
             ui.label(
                 RichText::new("InnoDB keeps only the most recent one, and clears it on restart.")
                     .small()
@@ -82,7 +82,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(AMBER, RichText::new("Latest detected deadlock").strong());
+                    ui.colored_label(amber(), RichText::new("Latest detected deadlock").strong());
                     ui.separator();
                     ui.label(RichText::new(&d.detected_at).small().weak());
                     ui.separator();
@@ -123,7 +123,7 @@ impl App {
 
     fn blocking_view(&mut self, ui: &mut egui::Ui) {
         if self.lock_waits.is_empty() {
-            ui.colored_label(GREEN, "No lock waits.");
+            ui.colored_label(green(), "No lock waits.");
             return;
         }
 
@@ -138,7 +138,10 @@ impl App {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         // Header: what is stuck, on what, for how long.
                         ui.horizontal_wrapped(|ui| {
-                            ui.colored_label(RED, RichText::new("⚠ Blocking transaction").strong());
+                            ui.colored_label(
+                                red(),
+                                RichText::new("⚠ Blocking transaction").strong(),
+                            );
                             if !w.table.is_empty() {
                                 ui.label(RichText::new(&w.table).monospace());
                             }
@@ -164,8 +167,8 @@ impl App {
                             .spacing([18.0, 2.0])
                             .show(ui, |ui| {
                                 ui.label("");
-                                ui.label(RichText::new("Waiting").strong().color(RED));
-                                ui.label(RichText::new("Blocking").strong().color(AMBER));
+                                ui.label(RichText::new("Waiting").strong().color(red()));
+                                ui.label(RichText::new("Blocking").strong().color(amber()));
                                 ui.end_row();
 
                                 ui.label(RichText::new("PID").weak());
@@ -186,7 +189,7 @@ impl App {
                                 ui.label(RichText::new("Duration").weak());
                                 ui.label(
                                     RichText::new(fmt_duration(w.waiting.secs.max(0) as u64))
-                                        .color(if w.waiting.secs >= 10 { RED } else { AMBER }),
+                                        .color(if w.waiting.secs >= 10 { red() } else { amber() }),
                                 )
                                 .on_hover_text("how long this statement has been blocked");
                                 ui.label(fmt_duration(w.blocking.secs.max(0) as u64))
@@ -202,7 +205,7 @@ impl App {
                             });
 
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Blocking:").strong().color(AMBER));
+                        ui.label(RichText::new("Blocking:").strong().color(amber()));
                         query_block(
                             ui,
                             &w.blocking.query,
@@ -210,7 +213,7 @@ impl App {
                         );
 
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Waiting:").strong().color(RED));
+                        ui.label(RichText::new("Waiting:").strong().color(red()));
                         query_block(ui, &w.waiting.query, "(no statement reported)");
 
                         ui.add_space(6.0);
@@ -278,7 +281,7 @@ impl App {
                         ui.label(&t.id);
                         let state = RichText::new(&t.state);
                         ui.label(if t.state.contains("LOCK WAIT") {
-                            state.color(RED)
+                            state.color(red())
                         } else {
                             state
                         });
@@ -347,7 +350,7 @@ impl App {
                         ui.label(&m.lock_type);
                         let status = RichText::new(&m.lock_status);
                         ui.label(if m.lock_status.eq_ignore_ascii_case("PENDING") {
-                            status.color(RED)
+                            status.color(red())
                         } else {
                             status
                         });
@@ -403,7 +406,7 @@ impl App {
                         ui.label(&p.db);
                         ui.label(&p.command);
                         let t = RichText::new(p.time.to_string());
-                        ui.label(if p.time > 10 { t.color(AMBER) } else { t });
+                        ui.label(if p.time > 10 { t.color(amber()) } else { t });
                         ui.label(&p.state);
                         ui.label(one_line(&p.info, 110)).on_hover_text(&p.info);
                         if ui.small_button("kill").clicked() {
@@ -452,11 +455,11 @@ fn deadlock_party(ui: &mut egui::Ui, p: &Party, victim: bool) {
         ui.horizontal_wrapped(|ui| {
             let title = format!("({}) transaction {}", p.index, p.trx_id);
             if victim {
-                ui.colored_label(RED, RichText::new(title).strong());
-                ui.colored_label(RED, "rolled back");
+                ui.colored_label(red(), RichText::new(title).strong());
+                ui.colored_label(red(), "rolled back");
             } else {
                 ui.label(RichText::new(title).strong());
-                ui.colored_label(GREEN, "survived");
+                ui.colored_label(green(), "survived");
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -498,10 +501,10 @@ fn deadlock_party(ui: &mut egui::Ui, p: &Party, victim: bool) {
         }
 
         if let Some(w) = &p.waiting {
-            ui.colored_label(RED, format!("waiting for: {}", lock_summary(w)));
+            ui.colored_label(red(), format!("waiting for: {}", lock_summary(w)));
         }
         for h in &p.holds {
-            ui.colored_label(AMBER, format!("holds: {}", lock_summary(h)));
+            ui.colored_label(amber(), format!("holds: {}", lock_summary(h)));
         }
     });
 }

@@ -32,9 +32,9 @@ impl App {
                 let high = self.count_severity(Severity::High);
                 let warn = self.count_severity(Severity::Warn);
                 let info = self.count_severity(Severity::Info);
-                ui.colored_label(RED, format!("{high} high"));
-                ui.colored_label(AMBER, format!("{warn} warn"));
-                ui.colored_label(BLUE, format!("{info} info"));
+                ui.colored_label(red(), format!("{high} high"));
+                ui.colored_label(amber(), format!("{warn} warn"));
+                ui.colored_label(blue(), format!("{info} info"));
             }
         });
 
@@ -94,7 +94,7 @@ impl App {
                                 RichText::new(f.severity.label().to_uppercase()).strong(),
                             );
                             ui.label(RichText::new(f.kind).strong());
-                            ui.label(RichText::new(&f.object).color(BLUE));
+                            ui.label(RichText::new(&f.object).color(blue()));
                         });
                         ui.label(&f.detail);
                         if let Some(action) = &f.action {
@@ -115,7 +115,7 @@ impl App {
                     ui.add_space(4.0);
                 }
                 if shown == 0 {
-                    ui.colored_label(GREEN, "Nothing to report.");
+                    ui.colored_label(green(), "Nothing to report.");
                 }
             });
 
@@ -135,7 +135,7 @@ impl App {
                     fmt_duration(MIN_UPTIME_FOR_UNUSED_S)
                 ))
                 .small()
-                .color(AMBER),
+                .color(amber()),
             );
         }
         if !self.caps.perf_schema_on {
@@ -145,7 +145,7 @@ impl App {
                      only schema-level findings (duplicate indexes, missing primary keys) apply",
                 )
                 .small()
-                .color(AMBER),
+                .color(amber()),
             );
         }
     }
@@ -171,7 +171,7 @@ impl App {
 
         if self.suggestions.is_empty() {
             ui.colored_label(
-                GREEN,
+                green(),
                 "No missing composite indexes found in the statements collected so far.",
             );
             return;
@@ -205,7 +205,7 @@ impl App {
                             "extends the existing index `{existing}` — replace it rather than                              adding an overlapping one"
                         ))
                         .small()
-                        .color(AMBER),
+                        .color(amber()),
                     );
                 }
 
@@ -256,8 +256,8 @@ impl App {
 
 fn impact_color(i: Impact) -> egui::Color32 {
     match i {
-        Impact::High => RED,
-        Impact::Medium => AMBER,
-        Impact::Low => BLUE,
+        Impact::High => red(),
+        Impact::Medium => amber(),
+        Impact::Low => blue(),
     }
 }

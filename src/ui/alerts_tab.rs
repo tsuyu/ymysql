@@ -12,9 +12,9 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             let firing = self.alerts.firing_count();
             if firing == 0 {
-                ui.colored_label(GREEN, "● all clear");
+                ui.colored_label(green(), "● all clear");
             } else {
-                ui.colored_label(RED, RichText::new(format!("● {firing} firing")).strong());
+                ui.colored_label(red(), RichText::new(format!("● {firing} firing")).strong());
             }
             ui.separator();
             ui.label(
@@ -86,9 +86,9 @@ impl App {
                         .map(|(_, s)| *s)
                         .unwrap_or(State::Ok);
                     let (color, text) = match state {
-                        State::Ok => (GREEN, "ok".to_string()),
-                        State::Pending { .. } => (AMBER, "pending".to_string()),
-                        State::Firing { .. } => (RED, "FIRING".to_string()),
+                        State::Ok => (green(), "ok".to_string()),
+                        State::Pending { .. } => (amber(), "pending".to_string()),
+                        State::Firing { .. } => (red(), "FIRING".to_string()),
                     };
                     ui.colored_label(color, RichText::new(text).strong());
 
@@ -173,9 +173,9 @@ impl App {
                             ui.label(format_datetime(ev.at_ms));
                             match ev.transition {
                                 Transition::Fired => {
-                                    ui.colored_label(RED, RichText::new("FIRED").strong())
+                                    ui.colored_label(red(), RichText::new("FIRED").strong())
                                 }
-                                Transition::Resolved => ui.colored_label(GREEN, "resolved"),
+                                Transition::Resolved => ui.colored_label(green(), "resolved"),
                             };
                             ui.label(format!("{:.2}", ev.value));
                             ui.label(&ev.rule);

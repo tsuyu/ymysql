@@ -33,7 +33,7 @@ impl App {
                 ui.label(
                     RichText::new("showing 1-minute rollups")
                         .small()
-                        .color(AMBER),
+                        .color(amber()),
                 )
                 .on_hover_text("Raw samples are kept for 6 hours, rollups for 30 days");
             }

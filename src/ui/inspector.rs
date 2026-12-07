@@ -66,32 +66,36 @@ impl App {
                 "Examined/sent",
                 format!("{:.0}", row.examined_per_sent()),
                 Some(if row.examined_per_sent() > 100.0 {
-                    RED
+                    red()
                 } else {
-                    GREEN
+                    green()
                 }),
             );
             stat_colored(
                 ui,
                 "No index used",
                 fmt_count(row.no_index_used),
-                Some(if row.no_index_used > 0 { RED } else { GREEN }),
+                Some(if row.no_index_used > 0 {
+                    red()
+                } else {
+                    green()
+                }),
             );
             stat_colored(
                 ui,
                 "Tmp disk tables",
                 fmt_count(row.tmp_disk_tables),
                 Some(if row.tmp_disk_tables > 0 {
-                    AMBER
+                    amber()
                 } else {
-                    GREEN
+                    green()
                 }),
             );
             stat_colored(
                 ui,
                 "Errors",
                 fmt_count(row.errors),
-                Some(if row.errors > 0 { RED } else { GREEN }),
+                Some(if row.errors > 0 { red() } else { green() }),
             );
         });
         ui.separator();
@@ -165,7 +169,7 @@ impl App {
                              then EXPLAIN by hand",
                         )
                         .small()
-                        .color(AMBER),
+                        .color(amber()),
                     );
                 }
             });
@@ -208,16 +212,16 @@ impl App {
                             ui.label(fmt_count(s.rows_examined));
                             ui.label(fmt_count(s.rows_sent));
                             let flag = if s.no_good_index_used {
-                                RichText::new("no good index").color(RED)
+                                RichText::new("no good index").color(red())
                             } else if s.no_index_used {
-                                RichText::new("yes").color(RED)
+                                RichText::new("yes").color(red())
                             } else {
                                 RichText::new("-")
                             };
                             ui.label(flag);
                             ui.label(fmt_count(s.tmp_disk_tables));
                             ui.label(if s.errors > 0 {
-                                RichText::new(fmt_count(s.errors)).color(RED)
+                                RichText::new(fmt_count(s.errors)).color(red())
                             } else {
                                 RichText::new("0")
                             });

@@ -77,14 +77,14 @@ impl App {
 
             ui.separator();
             let (color, label) = match kind {
-                StatementKind::Read => (GREEN, "read"),
-                StatementKind::Write => (AMBER, "write"),
-                StatementKind::Ddl => (RED, "DDL"),
-                StatementKind::Unknown => (AMBER, "unrecognised"),
+                StatementKind::Read => (green(), "read"),
+                StatementKind::Write => (amber(), "write"),
+                StatementKind::Ddl => (red(), "DDL"),
+                StatementKind::Unknown => (amber(), "unrecognised"),
             };
             ui.colored_label(color, format!("statement: {label}"));
             if blocked {
-                ui.colored_label(RED, "blocked in read-only mode");
+                ui.colored_label(red(), "blocked in read-only mode");
             }
 
             ui.separator();
@@ -141,7 +141,7 @@ impl App {
         ui.separator();
 
         if let Some(err) = &self.console_error {
-            ui.colored_label(RED, err);
+            ui.colored_label(red(), err);
             ui.add_space(4.0);
         }
 
@@ -156,7 +156,7 @@ impl App {
             ui.label(fmt_ms(out.elapsed_ms));
             if out.affected > 0 {
                 ui.separator();
-                ui.colored_label(AMBER, format!("{} rows affected", out.affected));
+                ui.colored_label(amber(), format!("{} rows affected", out.affected));
             }
             if let Some(id) = out.last_insert_id {
                 ui.separator();
@@ -165,7 +165,7 @@ impl App {
             if out.truncated {
                 ui.separator();
                 ui.colored_label(
-                    AMBER,
+                    amber(),
                     format!("truncated at {} rows", sql::DEFAULT_ROW_LIMIT),
                 );
             }
@@ -276,7 +276,7 @@ impl App {
                          the file itself.",
                     );
                     if !csv_path.trim().is_empty() && !usable {
-                        ui.colored_label(RED, "no such directory");
+                        ui.colored_label(red(), "no such directory");
                     }
                 });
 
@@ -459,7 +459,7 @@ impl App {
             });
 
         if let Some((ok, msg)) = status {
-            ui.colored_label(if *ok { GREEN } else { RED }, msg.as_str());
+            ui.colored_label(if *ok { green() } else { red() }, msg.as_str());
         }
         ui.add_space(4.0);
 
@@ -520,7 +520,7 @@ impl App {
                 ui.label(RichText::new(format!("profile: {profile}")).small().weak());
             } else {
                 ui.colored_label(
-                    AMBER,
+                    amber(),
                     RichText::new("no profile selected — queries cannot be saved").small(),
                 );
             }

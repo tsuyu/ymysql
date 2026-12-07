@@ -146,9 +146,9 @@ impl App {
                 RichText::new(format!("{}.{}", self.browse.schema, self.browse.table)).strong(),
             );
             if editable {
-                ui.colored_label(GREEN, format!("PK: {}", pk.join(", ")));
+                ui.colored_label(green(), format!("PK: {}", pk.join(", ")));
             } else {
-                ui.colored_label(AMBER, "no primary key — read-only");
+                ui.colored_label(amber(), "no primary key — read-only");
             }
             ui.separator();
             let mut writes = self.allow_writes;
@@ -452,7 +452,10 @@ impl App {
 
             if !self.allow_writes {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(AMBER, "read-only mode — edits cannot be queued or applied");
+                    ui.colored_label(
+                        amber(),
+                        "read-only mode — edits cannot be queued or applied",
+                    );
                     if ui.button("Enable writes").clicked() {
                         self.set_write_mode(true);
                     }
@@ -497,7 +500,7 @@ impl App {
                     close = true;
                 }
                 if !self.allow_writes {
-                    ui.colored_label(AMBER, "read-only mode");
+                    ui.colored_label(amber(), "read-only mode");
                     if ui.button("Enable writes").clicked() {
                         self.set_write_mode(true);
                     }
@@ -533,7 +536,7 @@ impl App {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(
-                    AMBER,
+                    amber(),
                     RichText::new(format!("{} pending change(s)", self.pending.len())).strong(),
                 );
                 if ui
@@ -547,7 +550,7 @@ impl App {
                     clear = true;
                 }
                 if !self.allow_writes {
-                    ui.colored_label(AMBER, "read-only — nothing will be applied");
+                    ui.colored_label(amber(), "read-only — nothing will be applied");
                     if ui.button("Enable writes").clicked() {
                         enable_writes = true;
                     }
@@ -562,8 +565,8 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.colored_label(
                                 match c {
-                                    Change::Delete { .. } => RED,
-                                    _ => AMBER,
+                                    Change::Delete { .. } => red(),
+                                    _ => amber(),
                                 },
                                 c.verb(),
                             );

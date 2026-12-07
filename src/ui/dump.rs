@@ -212,9 +212,9 @@ impl App {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if stats.cancelled {
-                    ui.colored_label(AMBER, RichText::new("cancelled").strong());
+                    ui.colored_label(amber(), RichText::new("cancelled").strong());
                 } else {
-                    ui.colored_label(GREEN, RichText::new("finished").strong());
+                    ui.colored_label(green(), RichText::new("finished").strong());
                 }
                 ui.label(format!("{} tables", stats.tables));
                 ui.label(format!("{} rows", fmt_count(stats.rows)));

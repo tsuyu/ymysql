@@ -119,6 +119,12 @@ Untick it, or delete the profile, and the stored secret is removed. If the
 credential store is unavailable the profile still saves; only the password is
 dropped, and the log says so.
 
+**Theme.** The `Theme` picker at the end of the profile bar switches between
+System (follows the OS light/dark setting, the default), Light and Dark. The
+choice is app-wide and saved in the same file. Status colours (green / amber /
+red / blue) have a darker set for the light theme, so both themes keep at least
+4.5:1 contrast; a unit test checks that.
+
 ## Sampling load
 
 A monitor that stampedes the server it watches is worse than none, so the
@@ -555,7 +561,7 @@ UPDATE performance_schema.setup_instruments
 ## Development
 
 ```sh
-cargo test                    # 210 unit tests, no server required
+cargo test                    # 217 unit tests, no server required
 cargo clippy --all-targets
 cargo fmt
 cargo build --release
