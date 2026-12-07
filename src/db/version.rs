@@ -1,6 +1,9 @@
 //! Server version parsing and per-version capability matrix.
 //!
-//! This is where MySQL 5.x / 8.x divergence is centralised. Every query that
+//! This is where MySQL 5.x / 8.x / 9.x divergence is centralised. MySQL 9 is
+//! the 8.x line carried on (8.4 LTS and 9.x share the removals that matter
+//! here), so every 8.x flag below is a `>=` test that a 9.x server passes too.
+//! Every query that
 //! differs across versions must branch on a `Capabilities` flag, never on a
 //! raw version compare at the call site.
 
@@ -91,7 +94,8 @@ impl ServerVersion {
     }
 
     #[allow(dead_code)] // version-gated UI hints
-    /// MySQL/Percona 8.x line (MariaDB 10/11 is *not* MySQL 8).
+    /// MySQL/Percona 8.x line *or later* (8.4 LTS, 9.x). MariaDB 10/11 is
+    /// *not* MySQL 8.
     pub fn is_mysql8(&self) -> bool {
         !self.is_mariadb() && self.major >= 8
     }
@@ -134,6 +138,10 @@ pub struct Capabilities {
     pub sys_schema: bool,
     /// `SHOW REPLICA STATUS` instead of `SHOW SLAVE STATUS` (MySQL 8.0.22+).
     pub replica_terms: bool,
+    /// `SHOW BINARY LOG STATUS` (MySQL 8.2+). `SHOW MASTER STATUS` was
+    /// deprecated in 8.2 and REMOVED in 8.4, so 8.4 LTS and 9.x accept only
+    /// the new spelling.
+    pub binary_log_status: bool,
     /// `information_schema.INNODB_METRICS` (5.6+; MariaDB has it too).
     pub innodb_metrics: bool,
     /// `performance_schema` compiled in and enabled. Confirmed at connect.
@@ -162,6 +170,7 @@ impl Default for Capabilities {
             digest_sample_text: false,
             sys_schema: false,
             replica_terms: false,
+            binary_log_status: false,
             innodb_metrics: true,
             perf_schema_on: false,
             metadata_locks: false,
@@ -183,6 +192,7 @@ impl Capabilities {
                 digest_sample_text: false,
                 sys_schema: v.at_least(10, 6, 0),
                 replica_terms: false,
+                binary_log_status: false,
                 innodb_metrics: true,
                 perf_schema_on: false,
                 metadata_locks: v.at_least(10, 5, 0),
@@ -200,6 +210,7 @@ impl Capabilities {
             digest_sample_text: v.major >= 8,
             sys_schema: v.at_least(5, 7, 0),
             replica_terms: v.at_least(8, 0, 22),
+            binary_log_status: v.at_least(8, 2, 0),
             innodb_metrics: v.at_least(5, 6, 0),
             perf_schema_on: false,
             metadata_locks: v.at_least(5, 7, 3),
@@ -276,5 +287,40 @@ mod tests {
 
         let c56 = Capabilities::detect(&ServerVersion::parse("5.6.51", ""));
         assert!(c56.index_usage && !c56.metadata_locks && !c56.sys_schema);
+    }
+
+    #[test]
+    fn parses_mysql_9_and_8_4() {
+        let v = ServerVersion::parse("9.1.0", "MySQL Community Server - GPL");
+        assert_eq!(v.flavor, Flavor::MySql);
+        assert_eq!((v.major, v.minor, v.patch), (9, 1, 0));
+        assert!(v.is_mysql8() && !v.is_mysql5(), "9.x takes the 8.x paths");
+
+        let v = ServerVersion::parse("9.0.1-commercial", "MySQL Enterprise Server - Commercial");
+        assert_eq!((v.major, v.minor, v.patch), (9, 0, 1));
+
+        let v = ServerVersion::parse("8.4.3", "MySQL Community Server - GPL");
+        assert!(v.is_mysql8() && v.at_least(8, 2, 0));
+    }
+
+    #[test]
+    fn caps_on_mysql_9_match_8_and_use_binary_log_status() {
+        let c9 = Capabilities::detect(&ServerVersion::parse("9.1.0", ""));
+        assert!(c9.ps_data_locks && c9.ps_processlist && c9.digest_sample_text);
+        assert!(c9.replica_terms && c9.sys_schema && c9.metadata_locks);
+        assert!(c9.invisible_index && c9.index_usage && c9.history_long);
+        assert!(c9.binary_log_status, "SHOW MASTER STATUS is gone in 9.x");
+
+        let c84 = Capabilities::detect(&ServerVersion::parse("8.4.3", ""));
+        assert!(c84.binary_log_status, "SHOW MASTER STATUS is gone in 8.4");
+
+        let c80 = Capabilities::detect(&ServerVersion::parse("8.0.36", ""));
+        assert!(!c80.binary_log_status, "8.0 knows only SHOW MASTER STATUS");
+
+        let c57 = Capabilities::detect(&ServerVersion::parse("5.7.44-log", ""));
+        assert!(!c57.binary_log_status);
+
+        let maria = Capabilities::detect(&ServerVersion::parse("11.4.2-MariaDB", ""));
+        assert!(!maria.binary_log_status, "MariaDB never adopted the rename");
     }
 }

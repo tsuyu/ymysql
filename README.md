@@ -3,7 +3,7 @@
 Desktop MySQL performance monitor and light client. Rust, egui/eframe GUI,
 `mysql_async` on a Tokio runtime, SQLite for metric history.
 
-Supports **MySQL 5.6 / 5.7 and 8.x**; Percona and MariaDB degrade gracefully
+Supports **MySQL 5.6 / 5.7, 8.x (8.4 LTS included) and 9.x**; Percona and MariaDB degrade gracefully
 through the same capability matrix. Read-only by default — writes sit behind an
 explicit switch that resets on every launch.
 
@@ -73,13 +73,18 @@ Everything analytical — version capabilities, index suggestions, alert state,
 InnoDB parsing, connection grouping, dump SQL generation — is a pure function in
 its own module, so it can be unit-tested without a server.
 
-## MySQL 5 vs 8
+## MySQL 5 vs 8 / 9
 
 Every version difference is a flag in [`Capabilities`](src/db/version.rs), set
 once at connect time and branched on in the query layer. Never compare versions
 at a call site.
 
-| Capability | MySQL 5.x | MySQL 8.x |
+MySQL 9.x continues the 8.x line: each 8.x flag is a "this version or later"
+test, so a 9.x server gets the same column as 8.x below. What 8.4 LTS and 9.x
+removed (`SHOW MASTER STATUS`, `SHOW SLAVE …`, `mysql_native_password`) the app
+already avoids.
+
+| Capability | MySQL 5.x | MySQL 8.x / 9.x |
 | --- | --- | --- |
 | Process list | `information_schema.PROCESSLIST` | `performance_schema.processlist` (8.0.22+) |
 | Lock waits | `innodb_lock_waits` + `innodb_locks` (information_schema) | `data_lock_waits` + `data_locks` (performance_schema) — the IS tables were **removed** in 8.0 |
@@ -89,11 +94,12 @@ at a call site.
 | Redo capacity | `innodb_log_file_size × innodb_log_files_in_group` | `innodb_redo_log_capacity` (8.0.30+) |
 | `sys` schema | 5.7+ | yes |
 | Replica status | `SHOW SLAVE STATUS` | `SHOW REPLICA STATUS` (8.0.22+) |
-| Default auth | `mysql_native_password` | `caching_sha2_password` — enable TLS, or the handshake falls back to an RSA key exchange |
+| Binary log position | `SHOW MASTER STATUS` | `SHOW BINARY LOG STATUS` (8.2+; the old form was **removed** in 8.4) |
+| Default auth | `mysql_native_password` | `caching_sha2_password` — enable TLS, or the handshake falls back to an RSA key exchange. 9.0 **removed** `mysql_native_password` |
 
 The advisor reads `information_schema.STATISTICS` and computes index redundancy
 in Rust rather than using `sys.schema_redundant_indexes`, so it behaves
-identically on 5.6, 5.7 and 8.x.
+identically on 5.6, 5.7, 8.x and 9.x.
 
 ## Connection profiles
 
@@ -256,7 +262,9 @@ have no idea a deadlock happened at all.
 ## Replication
 
 The **Replication** tab reads `SHOW REPLICA STATUS` on 8.0.22+ and
-`SHOW SLAVE STATUS` before it, one card per channel.
+`SHOW SLAVE STATUS` before it, one card per channel. The source position comes
+from `SHOW BINARY LOG STATUS` on 8.2+ (the only spelling 8.4 and 9.x accept) and
+`SHOW MASTER STATUS` before it.
 
 MySQL 8.0.22 renamed nearly every column in that result — `Slave_IO_Running` to
 `Replica_IO_Running`, `Seconds_Behind_Master` to `Seconds_Behind_Source`, and so
@@ -520,13 +528,13 @@ The Dump tab writes a restorable `.sql` file over the connection already open.
 ## Test servers
 
 ```sh
-docker compose up -d          # 5.7 on :3357, 8.0 on :3380
+docker compose up -d          # 5.7 on :3357, 8.0 on :3380, 9.x on :3390
 # user monitor / monitorpw, or root / rootpw
 ```
 
 The `monitor` account gets `PROCESS`, `REPLICATION CLIENT` and `SELECT` on
 `performance_schema` — enough for every panel — plus kill rights (`SUPER` on
-5.7, `CONNECTION_ADMIN` on 8.0). It is read-only on data, so row edits need a
+5.7, `CONNECTION_ADMIN` on 8.0+). It is read-only on data, so row edits need a
 grant of their own, or connect as `root`:
 
 ```sql
@@ -547,7 +555,7 @@ UPDATE performance_schema.setup_instruments
 ## Development
 
 ```sh
-cargo test                    # 208 unit tests, no server required
+cargo test                    # 210 unit tests, no server required
 cargo clippy --all-targets
 cargo fmt
 cargo build --release
@@ -561,8 +569,8 @@ grouping, and the sampling scheduler.
 
 **Not yet exercised against a live server.** Everything compiles and the pure
 logic is tested, but the queries themselves have not been run end to end against
-real 5.7 and 8.0 instances — start the compose rig and point the app at both
-ports before trusting this in production.
+real 5.7, 8.0 and 9.x instances — start the compose rig and point the app at
+each port before trusting this in production.
 
 Requires **Rust 1.92+** — that is eframe 0.35 and egui_plot 0.36's own MSRV, and
 the code uses edition 2024 with let-chains. On macOS, add the
@@ -572,8 +580,8 @@ storage; Windows and Linux are covered by its defaults.
 ## Next
 
 - **Validation against a live server.** Nothing here has been run against real
-  MySQL yet; `docker compose up -d` brings up 5.7 on 3357 and 8.0 on 3380 for
-  exactly that.
+  MySQL yet; `docker compose up -d` brings up 5.7 on 3357, 8.0 on 3380 and 9.x
+  on 3390 for exactly that.
 - Variables tab and a config-vs-workload advisor.
 - `EXPLAIN ANALYZE` and `FORMAT=JSON` in the Query Inspector (8.0.18+).
 - Schema sizes from `information_schema.TABLES` — data and index bytes per table.

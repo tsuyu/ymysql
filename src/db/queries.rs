@@ -277,19 +277,27 @@ pub async fn replica_status(conn: &mut Conn, caps: &Capabilities) -> Result<Grid
     Ok(to_grid(rows))
 }
 
-/// `SHOW MASTER STATUS` — where this server's binary log stands, which is what
-/// replicas read from. An empty grid means binary logging is off.
+/// `SHOW BINARY LOG STATUS` / `SHOW MASTER STATUS` — where this server's
+/// binary log stands, which is what replicas read from. An empty grid means
+/// binary logging is off.
 ///
-/// 8.4 renamed this to `SHOW BINARY LOG STATUS` and dropped the old spelling,
-/// but 8.0 accepts only the old one, so both are tried.
-pub async fn source_status(conn: &mut Conn) -> Result<Grid> {
-    match conn.query::<Row, _>("SHOW MASTER STATUS").await {
+/// 8.2 added `SHOW BINARY LOG STATUS` and 8.4 removed `SHOW MASTER STATUS`, so
+/// 8.4 LTS and 9.x accept only the new spelling while 8.0, 5.x and MariaDB
+/// accept only the old one. The capability picks the first try, and the other
+/// spelling is the fallback for forks whose version number misleads.
+pub async fn source_status(conn: &mut Conn, caps: &Capabilities) -> Result<Grid> {
+    let (first, second) = if caps.binary_log_status {
+        ("SHOW BINARY LOG STATUS", "SHOW MASTER STATUS")
+    } else {
+        ("SHOW MASTER STATUS", "SHOW BINARY LOG STATUS")
+    };
+    match conn.query::<Row, _>(first).await {
         Ok(rows) => Ok(to_grid(rows)),
         Err(_) => {
             let rows: Vec<Row> = conn
-                .query("SHOW BINARY LOG STATUS")
+                .query(second)
                 .await
-                .context("neither SHOW MASTER STATUS nor SHOW BINARY LOG STATUS worked")?;
+                .with_context(|| format!("neither {first} nor {second} worked"))?;
             Ok(to_grid(rows))
         }
     }

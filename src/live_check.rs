@@ -289,7 +289,7 @@ mod tests {
             Err(e) => r.bad("replica_status", format!("{e:#}")),
         }
         let t = Instant::now();
-        let src = queries::source_status(&mut conn).await;
+        let src = queries::source_status(&mut conn, &caps).await;
         r.check(
             "source_status",
             t,
@@ -370,6 +370,7 @@ mod tests {
             flag(c.metadata_locks, "metadata_locks"),
             flag(c.index_usage, "index_usage"),
             flag(c.replica_terms, "replica_terms"),
+            flag(c.binary_log_status, "binary_log_status"),
         ]
         .join(" ")
     }

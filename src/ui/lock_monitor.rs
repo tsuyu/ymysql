@@ -45,7 +45,7 @@ impl App {
             }
             ui.separator();
             let src = if self.caps.ps_data_locks {
-                "performance_schema.data_lock_waits (MySQL 8)"
+                "performance_schema.data_lock_waits (MySQL 8+)"
             } else {
                 "information_schema.innodb_lock_waits (MySQL 5)"
             };

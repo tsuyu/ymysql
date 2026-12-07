@@ -16,7 +16,7 @@ impl App {
             }
             ui.separator();
             let terms = if self.caps.replica_terms {
-                "SHOW REPLICA STATUS (MySQL 8.0.22+)"
+                "SHOW REPLICA STATUS (MySQL 8.0.22+ / 9.x)"
             } else {
                 "SHOW SLAVE STATUS (MySQL 5.x / early 8.0)"
             };

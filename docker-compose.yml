@@ -1,4 +1,4 @@
-# Test targets: one of each supported major line. Both expose the same monitor
+# Test targets: one of each supported major line. All expose the same monitor
 # user, so the app can be pointed at either port to check version handling.
 services:
   mysql57:
@@ -28,5 +28,21 @@ services:
       MYSQL_DATABASE: demo
     ports:
       - "3380:3306"
+    volumes:
+      - ./scripts/monitor-user.sql:/docker-entrypoint-initdb.d/10-monitor-user.sql:ro
+
+  # 9.x: no mysql_native_password, no SHOW MASTER/SLAVE statements.
+  mysql9:
+    image: mysql:9
+    command:
+      - --performance-schema=ON
+      - --performance-schema-consumer-events-statements-history-long=ON
+      - --slow-query-log=ON
+      - --long-query-time=0.5
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpw
+      MYSQL_DATABASE: demo
+    ports:
+      - "3390:3306"
     volumes:
       - ./scripts/monitor-user.sql:/docker-entrypoint-initdb.d/10-monitor-user.sql:ro

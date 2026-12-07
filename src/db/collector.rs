@@ -737,7 +737,7 @@ async fn sample_once(
             };
             // A replica is usually also a source, and a source that is not a
             // replica still has a position worth showing, so both are read.
-            let source = match queries::source_status(&mut conn).await {
+            let source = match queries::source_status(&mut conn, &s.caps).await {
                 Ok(grid) => replication::parse_source(&grid),
                 Err(e) => {
                     warn!("source status unavailable: {e:#}");
