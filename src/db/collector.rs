@@ -124,6 +124,8 @@ pub enum Event {
         label: String,
         limits: ServerLimits,
         innodb_config: Box<InnodbConfig>,
+        /// Negotiated `Ssl_version Ssl_cipher`; empty on a plaintext link.
+        tls: String,
     },
     Disconnected,
     Error(String),
@@ -388,8 +390,8 @@ async fn run(mut cmd_rx: UnboundedReceiver<Command>, ev: UnboundedSender<Event>)
                         close_in_background(session.take());
                         let _ = ev.send(Event::Connecting(cfg.label()));
                         match with_timeout(CONNECT_TIMEOUT, "connect", connect(&cfg)).await {
-                            Ok((s, version, uptime_s, limits, innodb_config)) => {
-                                info!(%version, "connected");
+                            Ok((s, version, uptime_s, limits, innodb_config, tls)) => {
+                                info!(%version, tls = %tls, "connected");
                                 server_version = version.clone();
                                 let _ = ev.send(Event::Connected {
                                     version,
@@ -398,14 +400,20 @@ async fn run(mut cmd_rx: UnboundedReceiver<Command>, ev: UnboundedSender<Event>)
                                     label: cfg.label(),
                                     limits,
                                     innodb_config: Box::new(innodb_config),
+                                    tls,
                                 });
                                 session = Some(s);
                                 sched = Scheduler::new(cfg.interval_ms);
                                 ticker = new_ticker(sched.interval_ms());
                             }
                             Err(e) => {
-                                warn!("connect failed: {e:#}");
-                                let _ = ev.send(Event::Error(format!("{e:#}")));
+                                let text = super::error_text(&e);
+                                warn!("connect failed: {text}");
+                                let msg = match super::connect_hint(&e, cfg.ssl_mode) {
+                                    Some(hint) => format!("{text} — {hint}"),
+                                    None => text,
+                                };
+                                let _ = ev.send(Event::Error(msg));
                                 let _ = ev.send(Event::Disconnected);
                             }
                         }
@@ -654,9 +662,27 @@ fn close_in_background(session: Option<Session>) {
 
 async fn connect(
     cfg: &ConnConfig,
-) -> anyhow::Result<(Session, ServerVersion, u64, ServerLimits, InnodbConfig)> {
+) -> anyhow::Result<(
+    Session,
+    ServerVersion,
+    u64,
+    ServerLimits,
+    InnodbConfig,
+    String,
+)> {
+    cfg.validate()?;
     let pool = Pool::new(cfg.to_opts());
     let mut conn = pool.get_conn().await?;
+
+    // What this link actually negotiated; empty on plaintext.
+    let tls = match queries::session_tls(&mut conn).await {
+        Ok((ver, cipher)) if !cipher.is_empty() => format!("{ver} {cipher}"),
+        Ok(_) => String::new(),
+        Err(e) => {
+            warn!("could not read TLS state: {e:#}");
+            String::new()
+        }
+    };
 
     let version = queries::server_version(&mut conn).await?;
     let mut caps = Capabilities::detect(&version);
@@ -682,6 +708,7 @@ async fn connect(
         uptime_s,
         limits,
         innodb_config,
+        tls,
     ))
 }
 

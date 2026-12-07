@@ -8,7 +8,6 @@ use egui::RichText;
 use crate::advisor::{self, AdvisorInput, Finding};
 use crate::alerts;
 use crate::connections;
-use crate::db::ConnConfig;
 use crate::db::collector::{AdvisorData, Command, Event, Handle};
 use crate::db::dump::{DumpSpec, DumpStats};
 use crate::db::queries::{
@@ -17,6 +16,7 @@ use crate::db::queries::{
 use crate::db::schedule::ViewNeeds;
 use crate::db::sql::{BrowseSpec, Change, SqlOutcome, TableInfo, TableSchema};
 use crate::db::version::{Capabilities, ServerVersion};
+use crate::db::{ConnConfig, SslMode};
 use crate::deadlock::Deadlock;
 use crate::html_table;
 use crate::innodb::{EngineStatus, InnodbConfig};
@@ -235,6 +235,8 @@ pub struct App {
     pub caps: Capabilities,
     pub uptime_s: u64,
     pub server_label: String,
+    /// Negotiated TLS (`Ssl_version Ssl_cipher`); empty on plaintext.
+    pub tls: String,
     /// `max_connections` and the idle timeouts, read once at connect.
     pub limits: ServerLimits,
     /// Buffer pool size, redo capacity and flush settings, read once at connect.
@@ -419,6 +421,7 @@ impl App {
             caps: Capabilities::default(),
             uptime_s: 0,
             server_label: String::new(),
+            tls: String::new(),
             limits: ServerLimits::default(),
             innodb_config: InnodbConfig::default(),
             engine_status: EngineStatus::default(),
@@ -962,8 +965,15 @@ impl App {
                     label,
                     limits,
                     innodb_config,
+                    tls,
                 } => {
-                    self.push_log(format!("connected: {version} [{}]", caps.summary()));
+                    let link = if tls.is_empty() {
+                        "plaintext".to_string()
+                    } else {
+                        tls.clone()
+                    };
+                    self.push_log(format!("connected: {version} [{}] {link}", caps.summary()));
+                    self.tls = tls;
                     self.state = ConnState::Connected;
                     self.version = version;
                     self.caps = caps;
@@ -1276,7 +1286,29 @@ impl App {
                     .password(true)
                     .desired_width(110.0),
             );
-            ui.checkbox(&mut self.cfg.use_tls, "TLS");
+            ui.label("SSL");
+            egui::ComboBox::from_id_salt("ssl_mode")
+                .width(80.0)
+                .selected_text(self.cfg.ssl_mode.label())
+                .show_ui(ui, |ui| {
+                    for m in SslMode::ALL {
+                        ui.selectable_value(&mut self.cfg.ssl_mode, m, m.label())
+                            .on_hover_text(m.help());
+                    }
+                })
+                .response
+                .on_hover_text(self.cfg.ssl_mode.help());
+            if self.cfg.ssl_mode == SslMode::VerifyCa {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cfg.ssl_ca)
+                        .hint_text("CA file (empty = Windows store)")
+                        .desired_width(170.0),
+                )
+                .on_hover_text(
+                    "PEM or DER CA certificate, e.g. ca.pem from the server's data \
+                     directory. Leave empty to trust only CAs Windows already trusts.",
+                );
+            }
 
             ui.label("Every");
             let mut secs = self.cfg.interval_ms as f64 / 1000.0;
@@ -1328,6 +1360,16 @@ impl App {
             };
             ui.colored_label(dot, "●");
             ui.label(RichText::new(text).small());
+            if self.state == ConnState::Connected {
+                if self.tls.is_empty() {
+                    ui.label(RichText::new("no TLS").small().weak())
+                        .on_hover_text("this connection is plaintext");
+                } else {
+                    let ver = self.tls.split_whitespace().next().unwrap_or("TLS");
+                    ui.colored_label(ui::green(), RichText::new(format!("🔒 {ver}")).small())
+                        .on_hover_text(format!("encrypted: {}", self.tls));
+                }
+            }
             if self.allow_writes {
                 ui.colored_label(ui::red(), RichText::new("WRITES ENABLED").small().strong());
             }

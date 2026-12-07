@@ -10,7 +10,10 @@ eframe = "0.35.0"
 egui = "0.35.0"
 egui_plot = "0.36.0"
 keyring = "4.1.6"
-mysql_async = "0.37.0"
+# The default features carry no TLS backend: without one, any TLS connect
+# panics inside the driver. native-tls = SChannel on Windows (system trust
+# store, no C build deps).
+mysql_async = { version = "0.37.0", features = ["native-tls-tls"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"

@@ -277,6 +277,23 @@ pub async fn replica_status(conn: &mut Conn, caps: &Capabilities) -> Result<Grid
     Ok(to_grid(rows))
 }
 
+/// This session's TLS state: `(Ssl_version, Ssl_cipher)`, both empty on a
+/// plaintext link. Session scope on purpose — the global values say nothing
+/// about this connection.
+pub async fn session_tls(conn: &mut Conn) -> Result<(String, String)> {
+    let rows: Vec<(String, String)> = conn
+        .query("SHOW SESSION STATUS WHERE Variable_name IN ('Ssl_version', 'Ssl_cipher')")
+        .await
+        .context("reading Ssl_version / Ssl_cipher failed")?;
+    let get = |name: &str| {
+        rows.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    };
+    Ok((get("Ssl_version"), get("Ssl_cipher")))
+}
+
 /// `SHOW BINARY LOG STATUS` / `SHOW MASTER STATUS` — where this server's
 /// binary log stands, which is what replicas read from. An empty grid means
 /// binary logging is off.

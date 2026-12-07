@@ -95,7 +95,7 @@ already avoids.
 | `sys` schema | 5.7+ | yes |
 | Replica status | `SHOW SLAVE STATUS` | `SHOW REPLICA STATUS` (8.0.22+) |
 | Binary log position | `SHOW MASTER STATUS` | `SHOW BINARY LOG STATUS` (8.2+; the old form was **removed** in 8.4) |
-| Default auth | `mysql_native_password` | `caching_sha2_password` — enable TLS, or the handshake falls back to an RSA key exchange. 9.0 **removed** `mysql_native_password` |
+| Default auth | `mysql_native_password` | `caching_sha2_password` — use SSL mode Required, or the handshake falls back to an RSA key exchange. 9.0 **removed** `mysql_native_password` |
 
 The advisor reads `information_schema.STATISTICS` and computes index redundancy
 in Rust rather than using `sys.schema_redundant_indexes`, so it behaves
@@ -110,6 +110,25 @@ is preselected at startup (fields only; it does not auto-connect).
 Named SQL statements are saved **inside the profile** they were written for,
 each with the database it should run against. Switching profiles switches the
 saved-query list, and re-saving a connection never drops its queries.
+
+**SSL mode**, per profile, after `mysql --ssl-mode`:
+
+| Mode | Link | Server certificate |
+| --- | --- | --- |
+| Disabled | plaintext | — |
+| Required | encrypted | not checked — works with MySQL's auto-generated certificates |
+| Verify CA | encrypted | must chain to the CA file (e.g. the server's `ca.pem`), or, with no file, to a CA Windows trusts; host name not checked |
+
+Use Required or Verify CA for servers with `require_secure_transport=ON` and for
+accounts created with `REQUIRE SSL`. The latter reject a plaintext login as a
+bare 1045 "Access denied", so a 1045 with SSL disabled comes with a hint. There
+is no `PREFERRED` (silently falling back to plaintext defeats `REQUIRE SSL`) and
+no `VERIFY_IDENTITY` yet (servers reached by IP with auto-generated certificates
+cannot pass it). Once connected, the bar shows 🔒 and the negotiated protocol
+(hover for the cipher), or "no TLS". TLS is the OS stack: SChannel on Windows.
+
+Profiles saved before SSL modes keep their behaviour: `TLS` ticked becomes
+Required, unticked becomes Disabled.
 
 **Passwords are never written to that file.** Tick `remember password` and it
 goes to the OS credential store instead (Windows Credential Manager, macOS
@@ -561,7 +580,7 @@ UPDATE performance_schema.setup_instruments
 ## Development
 
 ```sh
-cargo test                    # 217 unit tests, no server required
+cargo test                    # 225 unit tests, no server required
 cargo clippy --all-targets
 cargo fmt
 cargo build --release

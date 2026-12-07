@@ -12,6 +12,11 @@
 //! MYSQL_PERF_PROFILE="ioffiice" cargo test live_check -- --ignored --nocapture
 //! ```
 //!
+//! Override the profile's SSL mode for one run, without saving it:
+//! `MYSQL_PERF_SSL_MODE=required|verify_ca|disabled` (`MYSQL_PERF_TLS=1` is
+//! short for `required`), plus `MYSQL_PERF_SSL_CA=<path>` for `verify_ca`.
+//! With TLS on, the `tls` check fails unless the session really is encrypted.
+//!
 //! The password comes from the OS credential store, the same place the app
 //! keeps it — nothing is typed on a command line or written to the output.
 //!
@@ -82,6 +87,16 @@ mod tests {
             .find(|p| p.conn.name == wanted)
             .map(|p| p.conn.clone())?;
         cfg.password = profiles::load_password(&cfg)?;
+        // Override TLS for this run without touching the saved profile.
+        if std::env::var("MYSQL_PERF_TLS").is_ok_and(|v| v == "1") {
+            cfg.ssl_mode = crate::db::SslMode::Required;
+        }
+        if let Ok(mode) = std::env::var("MYSQL_PERF_SSL_MODE") {
+            cfg.ssl_mode = serde_json::from_value(serde_json::Value::String(mode)).ok()?;
+        }
+        if let Ok(ca) = std::env::var("MYSQL_PERF_SSL_CA") {
+            cfg.ssl_ca = ca;
+        }
         Some(cfg)
     }
 
@@ -96,15 +111,27 @@ mod tests {
             return;
         };
         println!(
-            "\nchecking {}@{}:{}  (read-only)\n",
-            cfg.user, cfg.host, cfg.port
+            "\nchecking {}@{}:{}  ssl_mode {}  (read-only)\n",
+            cfg.user,
+            cfg.host,
+            cfg.port,
+            cfg.ssl_mode.label()
         );
+        if let Err(e) = cfg.validate() {
+            println!("  FAIL  config: {e:#}");
+            return;
+        }
 
         let pool = Pool::new(cfg.to_opts());
         let mut conn = match pool.get_conn().await {
             Ok(c) => c,
             Err(e) => {
-                println!("  FAIL  connect: {e:#}");
+                let e = anyhow::Error::from(e);
+                let text = crate::db::error_text(&e);
+                match crate::db::connect_hint(&e, cfg.ssl_mode) {
+                    Some(h) => println!("  FAIL  connect: {text}\n        hint: {h}"),
+                    None => println!("  FAIL  connect: {text}"),
+                }
                 return;
             }
         };
@@ -122,6 +149,20 @@ mod tests {
         caps.perf_schema_on = queries::perf_schema_enabled(&mut conn).await;
         println!("  server  {version}");
         println!("  caps    {}\n", caps_summary(&caps));
+
+        // ---- transport ------------------------------------------------------
+        println!("  -- transport --");
+        let t = Instant::now();
+        match queries::session_tls(&mut conn).await {
+            Ok((ver, cipher)) if !cipher.is_empty() => {
+                r.note("tls", t, format!("{ver} {cipher}"));
+            }
+            Ok(_) if cfg.ssl_mode.uses_tls() => {
+                r.bad("tls", "TLS asked for but the link is plaintext".into())
+            }
+            Ok(_) => r.note("tls", t, "plaintext (TLS off in profile)".into()),
+            Err(e) => r.bad("tls", format!("{e:#}")),
+        }
 
         // ---- dashboard ------------------------------------------------------
         println!("  -- dashboard --");
