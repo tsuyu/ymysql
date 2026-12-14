@@ -1,87 +1,139 @@
-# GitLab CI for yMySQL.
+# yMySQL checks on the company GitLab (git.osdec.gov.my/tsuyu/ymysql).
 #
-# This is a Windows desktop app (eframe/egui + mysql_async), so the pipeline
-# runs on a Windows runner with the **shell** executor and an MSVC toolchain.
-# There is nothing to containerise and nothing to cross-compile.
+# There is no Windows runner on that GitLab: it has one Linux Docker runner, and
+# that runner accepts untagged jobs. This file therefore sets no `tags:` — the
+# same thing ../yPDF/.gitlab-ci.yml does. (A job that asks for a tag no runner
+# declares stays pending forever with "stuck because no runner can pick it up",
+# which is what `tags: [windows]` did here.)
 #
-# Runner requirements — check these once, when the runner is registered:
+# So a Windows GUI app gets built from Linux: cargo-xwin downloads the MSVC CRT
+# and Windows SDK and every job that compiles for a Windows target goes through
+# `cargo xwin`. This is yPDF's recipe, which is already working on this runner.
 #
-#   * rustup + a stable MSVC toolchain **with rustfmt and clippy**, because
-#     `cargo fmt` and `cargo clippy` are separate components. A per-user
-#     install under %USERPROFILE%\.cargo\bin is invisible to the account the
-#     runner service runs as; put it on that account's PATH (or install the
-#     toolchain system-wide) — "cargo is not recognized" is the usual first
-#     failure here.
-#   * Visual Studio Build Tools, "Desktop development with C++" + Windows SDK.
-#     eframe/wgpu need link.exe, and rusqlite's `bundled` feature compiles
-#     SQLite from C.
-#   * Outbound HTTPS to index.crates.io / static.crates.io for the first build,
-#     or a vendored/mirrored registry (`cargo vendor` + a source replacement in
-#     .cargo/config.toml, or CARGO_NET_OFFLINE=true against a warm ~/.cargo).
-#   * `tags:` below must match the runner's tag in
-#     Settings -> CI/CD -> Runners. Rename `windows` if yours is something else;
-#     an unmatched tag leaves jobs pending forever with no error.
+#   fmt     native, every push            the cheapest failure to report
+#   clippy  windows target, every push    the target that ships, with -D warnings
+#   test    native Linux, every push      a Linux runner cannot execute a Windows
+#                                         test binary
+#   build   windows target, every push    ymysql.exe as the artifact
 #
-# No MySQL server is needed. Every test in `cargo test` is pure Rust; the one
-# test that talks to a live server (src/live_check.rs) is #[ignore]d.
-#
-# Each job's script ends with the command that decides pass/fail, so no shell
-# chaining is needed and the pipeline behaves the same whether the runner's
-# `shell` is cmd or pwsh (both are common on Windows).
-
-stages:
-  - lint
-  - test
-  - build
-
-variables:
-  CARGO_TERM_COLOR: always
-  CARGO_TERM_PROGRESS_WHEN: never
-  RUST_BACKTRACE: "1"
-  # The shell executor reuses one build directory per project, so a warm
-  # target\ turns every stage after the first into an incremental build.
-  # Never clean it away mid-pipeline.
-  GIT_STRATEGY: fetch
-  GIT_CLEAN_FLAGS: none
-  # Long-path trap: the builds dir is already deep (C:\GitLab-Runner\builds\
-  # <token>\0\<group>\<project>) and dependency paths add ~150 characters on
-  # top. If link.exe or a build script starts failing with "filename or
-  # extension is too long" / LNK1104, uncomment a short, writable target dir:
-  # CARGO_TARGET_DIR: "C:/ci-cache/ymysql-target"
+# Things deliberately absent:
+#   * No GTK / wayland / x11 dev packages. yPDF installs them for rfd (its native
+#     file dialogs); ymysql has no rfd and nothing in its tree links against GTK.
+#     If `test` ever fails with "cannot find -lxkbcommon" or
+#     "-lwayland-client", add these to its apt line:
+#     libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev
+#     libxcb-xfixes0-dev
+#   * No MySQL server. Every test in `cargo test` is pure Rust; the one test that
+#     talks to a real server (src/live_check.rs) is #[ignore]d.
+#   * No toolchain pin. `rust:1.100` matches the rustc/clippy the lints were
+#     verified against; a `rust-toolchain.toml` in the repo would pin dev boxes
+#     too, which is a separate decision.
 
 default:
-  tags: [windows]
-  interruptible: true
-  timeout: 30m
+  image: rust:1.100
+  interruptible: true          # a newer push on the same branch cancels this one
 
-workflow:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS == null
-    - if: $CI_COMMIT_TAG
+stages: [check, build]
+
+variables:
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo-home"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"        # smaller cache, smaller compile
+  # The runner's crates.io connection stalls now and then: wait longer, retry more.
+  CARGO_HTTP_TIMEOUT: "120"
+  CARGO_NET_RETRY: "10"
+  CARGO_HTTP_MULTIPLEXING: "false"
+  XWIN_ARCH: x86_64                   # only x64 is built; aarch64 halves nothing
+  XWIN_CACHE_DIR: "$CI_PROJECT_DIR/.xwin-cache"
+  XWIN_VERSION_TAG: v0.24.2
+  XWIN_SHA256: b17075336a26dbbb11e6ad02c91b198da175f2fab7e252ca60cce532ab61337d
+  # Static C runtime: the exe then runs on a machine that has no Visual C++
+  # redistributable. This is the line to drop first if linking ever fails.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+
+.xwin-setup:
+  timeout: 60 minutes
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends clang lld llvm cmake ninja-build nasm
+    # cargo-xwin calls these by their Windows-style names; Debian ships the
+    # GNU-named binaries and may not provide the aliases.
+    - command -v clang-cl || ln -s "$(command -v clang)" /usr/local/bin/clang-cl
+    - command -v llvm-lib || ln -s "$(command -v llvm-ar)" /usr/local/bin/llvm-lib
+    - command -v lld-link || ln -s "$(command -v ld.lld)" /usr/local/bin/lld-link
+    - clang --version | head -1; nasm -v
+    - rustup target add x86_64-pc-windows-msvc
+    - rustup component add llvm-tools
+    - curl -fsSL --retry 5 -o /tmp/cargo-xwin.tar.gz "https://github.com/rust-cross/cargo-xwin/releases/download/$XWIN_VERSION_TAG/cargo-xwin-$XWIN_VERSION_TAG.x86_64-unknown-linux-musl.tar.gz"
+    - echo "$XWIN_SHA256  /tmp/cargo-xwin.tar.gz" | sha256sum -c -
+    - tar -xzf /tmp/cargo-xwin.tar.gz -C /usr/local/bin cargo-xwin
 
 fmt:
-  stage: lint
+  stage: check
+  timeout: 60 minutes
   script:
-    - rustc --version
+    - rustup component add rustfmt
     - cargo fmt --check
 
 clippy:
-  stage: lint
+  extends: .xwin-setup
+  stage: check
+  cache:
+    key: windows-lint
+    when: always               # keep the downloads even when the job fails
+    paths:
+      - .cargo-home/registry
+      - .cargo-home/git
+      - .xwin-cache/
+      - target/
   script:
-    - cargo clippy --all-targets --locked -- -D warnings
+    - rustup component add clippy
+    # Against the Windows target, because that is what ships. rusqlite's
+    # `bundled` feature compiles SQLite for this target through clang-cl, which
+    # cargo-xwin wires up (CC_<triple>=clang-cl, AR_<triple>=llvm-ar).
+    - cargo xwin clippy --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
 
 test:
-  stage: test
+  stage: check
+  timeout: 60 minutes
+  cache:
+    key: linux-test
+    when: always
+    paths:
+      - .cargo-home/registry
+      - .cargo-home/git
+      - target/
   script:
-    - cargo test --locked
+    # --no-fail-fast so one failing test target does not hide the ones after it:
+    # a single run should report everything that is wrong, not the first thing.
+    - cargo test --locked --no-fail-fast
 
 build:
+  extends: .xwin-setup
   stage: build
-  script:
-    - cargo build --release --locked
-  artifacts:
-    name: "ymysql-$CI_COMMIT_SHORT_SHA"
+  variables:
+    TARGET: x86_64-pc-windows-msvc
+  cache:
+    key: windows-release
+    when: always
     paths:
-      - target/release/ymysql.exe
-    expire_in: 1 week
+      - .cargo-home/registry
+      - .cargo-home/git
+      - .xwin-cache/
+      - target/
+  script:
+    - cargo xwin build --release --locked --target "$TARGET"
+    # Printed so the binaries' imports are in the log, not only in the artifact.
+    - llvm-objdump -p "target/$TARGET/release/ymysql.exe" | grep -i 'DLL Name'
+    # Fail if the exe still imports the Visual C++ runtime: crt-static was lost,
+    # and the build would then only run where the redistributable is installed.
+    - |
+      if llvm-objdump -p "target/$TARGET/release/ymysql.exe" | grep -iE 'vcruntime|msvcp|api-ms-win-crt|ucrtbase'; then
+        echo "ymysql.exe imports the Visual C++ runtime: crt-static was lost"; exit 1
+      fi
+  artifacts:
+    name: "ymysql-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - target/x86_64-pc-windows-msvc/release/ymysql.exe
+    expire_in: 2 weeks
