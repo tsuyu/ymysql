@@ -280,10 +280,12 @@ fn list_has_comma(toks: &[Token], mut i: usize) -> bool {
             }
             Kind::Punct if t.text == "," && depth == 0 => return true,
             Kind::Punct if t.text == ";" => return false,
-            Kind::Word if depth == 0 => {
-                if match_any(toks, i, TOP_LEVEL).is_some() || match_any(toks, i, JOINS).is_some() {
-                    return false;
-                }
+            Kind::Word
+                if depth == 0
+                    && (match_any(toks, i, TOP_LEVEL).is_some()
+                        || match_any(toks, i, JOINS).is_some()) =>
+            {
+                return false;
             }
             _ => {}
         }

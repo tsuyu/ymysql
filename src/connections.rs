@@ -165,7 +165,7 @@ pub fn long_running(rows: &[ProcessRow], long_secs: i64) -> Vec<&ProcessRow> {
         .iter()
         .filter(|p| !is_sleeping(p) && p.time >= long_secs)
         .collect();
-    v.sort_by(|a, b| b.time.cmp(&a.time));
+    v.sort_by_key(|a| std::cmp::Reverse(a.time));
     v
 }
 
@@ -176,7 +176,7 @@ pub fn idle_sessions(rows: &[ProcessRow], idle_secs: i64) -> Vec<&ProcessRow> {
         .iter()
         .filter(|p| is_sleeping(p) && p.time >= idle_secs)
         .collect();
-    v.sort_by(|a, b| b.time.cmp(&a.time));
+    v.sort_by_key(|a| std::cmp::Reverse(a.time));
     v
 }
 

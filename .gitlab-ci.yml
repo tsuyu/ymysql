@@ -1,0 +1,87 @@
+# GitLab CI for yMySQL.
+#
+# This is a Windows desktop app (eframe/egui + mysql_async), so the pipeline
+# runs on a Windows runner with the **shell** executor and an MSVC toolchain.
+# There is nothing to containerise and nothing to cross-compile.
+#
+# Runner requirements — check these once, when the runner is registered:
+#
+#   * rustup + a stable MSVC toolchain **with rustfmt and clippy**, because
+#     `cargo fmt` and `cargo clippy` are separate components. A per-user
+#     install under %USERPROFILE%\.cargo\bin is invisible to the account the
+#     runner service runs as; put it on that account's PATH (or install the
+#     toolchain system-wide) — "cargo is not recognized" is the usual first
+#     failure here.
+#   * Visual Studio Build Tools, "Desktop development with C++" + Windows SDK.
+#     eframe/wgpu need link.exe, and rusqlite's `bundled` feature compiles
+#     SQLite from C.
+#   * Outbound HTTPS to index.crates.io / static.crates.io for the first build,
+#     or a vendored/mirrored registry (`cargo vendor` + a source replacement in
+#     .cargo/config.toml, or CARGO_NET_OFFLINE=true against a warm ~/.cargo).
+#   * `tags:` below must match the runner's tag in
+#     Settings -> CI/CD -> Runners. Rename `windows` if yours is something else;
+#     an unmatched tag leaves jobs pending forever with no error.
+#
+# No MySQL server is needed. Every test in `cargo test` is pure Rust; the one
+# test that talks to a live server (src/live_check.rs) is #[ignore]d.
+#
+# Each job's script ends with the command that decides pass/fail, so no shell
+# chaining is needed and the pipeline behaves the same whether the runner's
+# `shell` is cmd or pwsh (both are common on Windows).
+
+stages:
+  - lint
+  - test
+  - build
+
+variables:
+  CARGO_TERM_COLOR: always
+  CARGO_TERM_PROGRESS_WHEN: never
+  RUST_BACKTRACE: "1"
+  # The shell executor reuses one build directory per project, so a warm
+  # target\ turns every stage after the first into an incremental build.
+  # Never clean it away mid-pipeline.
+  GIT_STRATEGY: fetch
+  GIT_CLEAN_FLAGS: none
+  # Long-path trap: the builds dir is already deep (C:\GitLab-Runner\builds\
+  # <token>\0\<group>\<project>) and dependency paths add ~150 characters on
+  # top. If link.exe or a build script starts failing with "filename or
+  # extension is too long" / LNK1104, uncomment a short, writable target dir:
+  # CARGO_TARGET_DIR: "C:/ci-cache/ymysql-target"
+
+default:
+  tags: [windows]
+  interruptible: true
+  timeout: 30m
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS == null
+    - if: $CI_COMMIT_TAG
+
+fmt:
+  stage: lint
+  script:
+    - rustc --version
+    - cargo fmt --check
+
+clippy:
+  stage: lint
+  script:
+    - cargo clippy --all-targets --locked -- -D warnings
+
+test:
+  stage: test
+  script:
+    - cargo test --locked
+
+build:
+  stage: build
+  script:
+    - cargo build --release --locked
+  artifacts:
+    name: "ymysql-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - target/release/ymysql.exe
+    expire_in: 1 week
